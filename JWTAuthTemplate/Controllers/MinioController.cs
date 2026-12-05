@@ -1,6 +1,5 @@
 ﻿using JWTAuthTemplate.Context;
 using JWTAuthTemplate.Extensions;
-using JWTAuthTemplate.Migrations;
 using JWTAuthTemplate.Models.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -97,8 +96,12 @@ namespace JWTAuthTemplate.Controllers
             string? etag = null;
             try
             {
-                // 2) Загружаем итоговый файл в MinIO (как раньше в UploadFilesUpdateReferences)
-                await _minioService.UploadFileAsync(req.BucketName, req.FileName, tempFinalPath);
+                // 2) Загружаем итоговый файл в MinIO потоково; поток освобождаем сразу,
+                // чтобы временный файл можно было удалить (PutObjectAsync с WithFileName держит хендл)
+                await using (var fileStream = new FileStream(tempFinalPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                {
+                    await _minioService.UploadFileAsync2(req.BucketName, req.FileName, fileStream, fileStream.Length);
+                }
 
                 // 3) Получаем ссылку/ETag как раньше
                 etag = await _minioService.GetObjectETagAsync(req.BucketName, req.FileName);
@@ -114,6 +117,9 @@ namespace JWTAuthTemplate.Controllers
 
                 _context.UserReferencesInMinio.Add(reference);
                 await _context.SaveChangesAsync();
+
+                // Сбрасываем кэш контента — файл мог быть перезаписан
+                ContentCache.TryRemove($"{req.BucketName}|{req.FileName}", out _);
 
                 return Ok(new { success = true, fileName = req.FileName, fileReferenceMinio = etag });
             }
@@ -478,6 +484,77 @@ namespace JWTAuthTemplate.Controllers
 
 
         // ======================= Новые методы добавлять ниже
+
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (string Json, DateTime CachedAt)> ContentCache = new();
+        private static readonly TimeSpan ContentCacheTtl = TimeSpan.FromMinutes(5);
+
+        // Чанковая выдача контента файла: JSON парсится один раз и кэшируется, чанки режутся из кэша
+        [HttpGet("GetFileContentChunk")]
+        public async Task<IActionResult> GetFileContentChunk(
+            string bucketName,
+            string fileName,
+            int chunkIndex,
+            int chunkSize,
+            double? inputX1 = null,
+            double? inputX2 = null,
+            double? inputY1 = null,
+            double? inputY2 = null)
+        {
+            if (chunkSize <= 0) return BadRequest("chunkSize must be > 0");
+
+            var hasLimits = inputX1.HasValue && inputX2.HasValue && inputY1.HasValue && inputY2.HasValue;
+            var cacheKey = hasLimits
+                ? $"{bucketName}|{fileName}|{inputX1}|{inputX2}|{inputY1}|{inputY2}"
+                : $"{bucketName}|{fileName}";
+
+            if (!ContentCache.TryGetValue(cacheKey, out var entry) || DateTime.UtcNow - entry.CachedAt > ContentCacheTtl)
+            {
+                string json;
+                var extension = Path.GetExtension(fileName).ToLowerInvariant();
+                try
+                {
+                    if (extension is ".xls" or ".xlsx")
+                    {
+                        json = hasLimits
+                            ? await _minioService.GetExcelFileContentAsJsonWithLimits(bucketName, fileName, inputX1!.Value, inputX2!.Value, inputY1!.Value, inputY2!.Value)
+                            : await _minioService.GetExcelFileContentAsJson(bucketName, fileName);
+                    }
+                    else if (extension == ".spc")
+                    {
+                        json = await _minioService.GetSPCFileContentAsJson(
+                            bucketName,
+                            fileName,
+                            hasLimits ? inputX1 : null,
+                            hasLimits ? inputX2 : null);
+                    }
+                    else
+                    {
+                        return BadRequest(new { fileName, error = "Неизвестное расширение файлов" });
+                    }
+                }
+                catch (Exception ex)
+                {
+                    return NotFound(new { message = ex.Message });
+                }
+                entry = (json, DateTime.UtcNow);
+                ContentCache[cacheKey] = entry;
+            }
+
+            var totalLength = entry.Json.Length;
+            var totalChunks = Math.Max(1, (int)Math.Ceiling(totalLength / (double)chunkSize));
+            if (chunkIndex < 0 || chunkIndex >= totalChunks)
+                return BadRequest($"chunkIndex out of range: 0..{totalChunks - 1}");
+
+            var start = chunkIndex * chunkSize;
+            var length = Math.Min(chunkSize, totalLength - start);
+
+            return Ok(new
+            {
+                totalChunks,
+                chunkIndex,
+                data = entry.Json.Substring(start, length),
+            });
+        }
 
         [HttpGet("GetAllContentFromFiles")]
         public async Task<IActionResult> GetAllContentFromFiles(string bucketName, [FromQuery] string[] fileNames, string allFilesExtension, double inputX1, double inputX2, double inputY1, double inputY2)

@@ -238,7 +238,7 @@ namespace JWTAuthTemplate.Extensions
 
 
         // Работа с SPC-файлом
-        public async Task<string> GetSPCFileContentAsJson(string bucketName, string objectName)
+        public async Task<string> GetSPCFileContentAsJson(string bucketName, string objectName, double? inputX1 = null, double? inputX2 = null)
         {
             var memoryStream = new MemoryStream();
             var getObjectArgs = new GetObjectArgs()
@@ -256,8 +256,24 @@ namespace JWTAuthTemplate.Extensions
 
             var sb = new StringBuilder();
             var labels = new List<string> { spc.XUnit.Name, spc.YUnit.Name };
-            var xValues = spc.Spectra[0].X;
-            var yValues = spc.Spectra[0].Y;
+            double[] xValues = spc.Spectra[0].X.Select(v => Convert.ToDouble(v)).ToArray();
+            double[] yValues = spc.Spectra[0].Y.Select(v => Convert.ToDouble(v)).ToArray();
+
+            // Фильтрация точек по диапазону X (зум графика)
+            if (inputX1.HasValue && inputX2.HasValue)
+            {
+                var filteredX = new List<double>();
+                var filteredY = new List<double>();
+                for (int i = 0; i < xValues.Length; i++)
+                {
+                    if (xValues[i] < inputX1.Value || xValues[i] > inputX2.Value) continue;
+                    filteredX.Add(xValues[i]);
+                    filteredY.Add(yValues[i]);
+                }
+                xValues = filteredX.ToArray();
+                yValues = filteredY.ToArray();
+            }
+
             sb.Append("{\n  \"labels\": [");
             for (int i = 0; i < labels.Count; i++)
             {

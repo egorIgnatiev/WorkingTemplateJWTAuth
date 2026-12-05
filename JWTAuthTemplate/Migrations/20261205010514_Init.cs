@@ -55,29 +55,15 @@ namespace JWTAuthTemplate.Migrations
                 });
 
             migrationBuilder.CreateTable(
-                name: "UserProfilesMinio",
-                columns: table => new
-                {
-                    Id = table.Column<int>(type: "integer", nullable: false)
-                        .Annotation("Npgsql:ValueGenerationStrategy", NpgsqlValueGenerationStrategy.IdentityByDefaultColumn),
-                    UserName = table.Column<string>(type: "text", nullable: false),
-                    ExternalMinioKey = table.Column<string>(type: "text", nullable: false)
-                },
-                constraints: table =>
-                {
-                    table.PrimaryKey("PK_UserProfilesMinio", x => x.Id);
-                });
-
-            migrationBuilder.CreateTable(
                 name: "UserReferencesInMinio",
                 columns: table => new
                 {
                     Id = table.Column<int>(type: "integer", nullable: false)
                         .Annotation("Npgsql:ValueGenerationStrategy", NpgsqlValueGenerationStrategy.IdentityByDefaultColumn),
-                    UserId = table.Column<string>(type: "text", nullable: false),
-                    FileName = table.Column<string>(type: "text", nullable: false),
-                    FileExtension = table.Column<string>(type: "text", nullable: false),
-                    FileReferenceMinio = table.Column<string>(type: "text", nullable: false)
+                    UserId = table.Column<string>(type: "text", nullable: true),
+                    FileName = table.Column<string>(type: "text", nullable: true),
+                    FileExtension = table.Column<string>(type: "text", nullable: true),
+                    FileReferenceMinio = table.Column<string>(type: "text", nullable: true)
                 },
                 constraints: table =>
                 {
@@ -260,9 +246,6 @@ namespace JWTAuthTemplate.Migrations
 
             migrationBuilder.DropTable(
                 name: "AspNetUserTokens");
-
-            migrationBuilder.DropTable(
-                name: "UserProfilesMinio");
 
             migrationBuilder.DropTable(
                 name: "UserReferencesInMinio");

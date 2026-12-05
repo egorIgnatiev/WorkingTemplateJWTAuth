@@ -13,6 +13,7 @@ namespace JWTAuthTemplate.DTO.Identity
 
         [Required]
         [StringLength(16, MinimumLength = 4)]
+        [Compare(nameof(Password))]
         public string ConfirmPassword { get; set; } = null!;
 
         [Required] [EmailAddress] public string Email { get; set; } = null!;
