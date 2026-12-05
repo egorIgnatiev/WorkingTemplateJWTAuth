@@ -67,9 +67,11 @@ namespace JWTAuthTemplate.Controllers
                 {
                     return BadRequest(result.Errors);
                 }
+
                 // Создаем бакет в minio
                 await _minioService.CreateBucketAsync(bucketName);
                 return Ok(new { success = true, message = "User (and bucket in Minio) created successfully!" });
+
             }
             catch (Exception e)
             {
